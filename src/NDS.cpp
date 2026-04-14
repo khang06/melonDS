@@ -20,6 +20,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <inttypes.h>
+#include <unistd.h>
 #include "NDS.h"
 #include "ARM.h"
 #include "NDSCart.h"
@@ -44,6 +45,23 @@
 #include "DSi_DSP.h"
 #include "ARMJIT.h"
 #include "ARMJIT_Memory.h"
+
+#ifdef FUZZER_ENABLED
+#define FUZZ_MAGIC_WRITE 0xAABBCCDD
+#define FUZZ_PAYLOAD_COUNT 256
+#define FUZZ_PAYLOAD_SIZE (sizeof(fuzz_event_t) * FUZZ_PAYLOAD_COUNT)
+
+typedef struct {
+    melonDS::u32 event;
+    melonDS::u32 addr;
+    melonDS::u32 value;
+} fuzz_event_t;
+
+bool g_fuzz_started = false;
+
+void(*nyx_init)() = nullptr;
+void(*fast_exit)() = nullptr;
+#endif
 
 namespace melonDS
 {
@@ -1115,7 +1133,7 @@ void NDS::RegisterEventFuncs(u32 id, void* that, const std::initializer_list<Eve
     int i = 0;
     for (EventFunc func : funcs)
     {
-        evt.Funcs[i++] = func;        
+        evt.Funcs[i++] = func;
     }
 }
 
@@ -1133,7 +1151,7 @@ void NDS::ScheduleEvent(u32 id, bool periodic, s32 delay, u32 funcid, u32 param)
     if (SchedListMask & (1<<id))
     {
         Log(LogLevel::Debug, "!! EVENT %d ALREADY SCHEDULED\n", id);
-        return; 
+        return;
     }
 
     SchedEvent& evt = SchedList[id];
@@ -3614,6 +3632,35 @@ void NDS::ARM9IOWrite32(u32 addr, u32 val)
 
     // NO$GBA debug register "Char Out"
         case 0x04FFFA1C: Log(LogLevel::Debug, "%c", val & 0xFF); return;
+
+#ifdef FUZZER_ENABLED
+    // Nyx init
+    case 0x04FFFC00:
+        if (!g_fuzz_started) {
+            Log(LogLevel::Info, "Nyx init triggered, writing payload to 0x%08X\n", val);
+            nyx_init();
+            Log(LogLevel::Info, "After init...\n", val);
+
+            fuzz_event_t fuzz_event;
+            for (size_t i = 0; i < FUZZ_PAYLOAD_COUNT; i++) {
+                Log(LogLevel::Debug, "Reading event %d\n", i);
+                if (read(STDIN_FILENO, &fuzz_event, sizeof(fuzz_event)) != sizeof(fuzz_event))
+                    break;
+
+                NDS::ARM9Write32(val + i * sizeof(fuzz_event), fuzz_event.event);
+                NDS::ARM9Write32(val + i * sizeof(fuzz_event) + 4, fuzz_event.addr);
+                NDS::ARM9Write32(val + i * sizeof(fuzz_event) + 8, fuzz_event.value);
+            }
+        }
+        g_fuzz_started = true;
+        return;
+
+    // Nyx fast exit
+    case 0x04FFFC04:
+        if (val == FUZZ_MAGIC_WRITE)
+            fast_exit();
+        return;
+#endif
     }
 
     if (addr >= 0x04000000 && addr < 0x04000060)

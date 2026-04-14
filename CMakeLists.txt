@@ -103,6 +103,12 @@ if (ENABLE_GDBSTUB)
     add_definitions(-DGDBSTUB_ENABLED)
 endif()
 
+option(BUILD_FUZZER "Build fuzzer" OFF)
+if (BUILD_FUZZER)
+    add_definitions(-DFUZZER_ENABLED)
+    add_subdirectory(src/fuzzer)
+endif()
+
 option(BUILD_QT_SDL "Build Qt/SDL frontend" ON)
 
 add_subdirectory(src)

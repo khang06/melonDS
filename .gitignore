@@ -25,3 +25,9 @@ CMakeCache.txt
 freebios/FreeBIOS_Data.h
 freebios/bios*
 freebios/build/
+
+packed/
+corpus/
+harness/build/
+harness/harness.elf
+harness/harness.nds
